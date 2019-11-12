@@ -1,4 +1,4 @@
-- [[Security and privacy]]
+- [[Privacy and security]]
 - [[Data persistence module]]
 - [[Deployment Notes]]
 - [[User Manual]]
