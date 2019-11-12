@@ -1,11 +1,11 @@
 Content
 1. [Persist](https://github.com/LogicalOutcomes/KoNote/wiki/Data-Persistence-Model#persist)
-2. [But why not just use a real database](https://github.com/LogicalOutcomes/KoNote/wiki/Data-Persistence-Model#whynotjustusearealdatabase?)
-3. Design overview
-4. Top-level API
-5. Persistent Object API
-5. Crypto API
-6. Implementation Notes
+2. [But why not just use a real database](https://github.com/LogicalOutcomes/KoNote/wiki/Data-Persistence-Model#but-why-not-just-use-a-real-database)
+3. [Design overview](https://github.com/LogicalOutcomes/KoNote/wiki/Data-Persistence-Model#design-overview)
+4. [Top-level API](https://github.com/LogicalOutcomes/KoNote/wiki/Data-Persistence-Model#top-level-API)
+5. [Persistent Object API](https://github.com/LogicalOutcomes/KoNote/wiki/Data-Persistence-Model#persistent-object-API)
+5. [Crypto API](https://github.com/LogicalOutcomes/KoNote/wiki/Data-Persistence-Model#crypto-API)
+6. [Implementation Notes](https://github.com/LogicalOutcomes/KoNote/wiki/Data-Persistence-Model#implementation-notes)
 
 # Persist
 The data persistence module (a.k.a. "Persist") is essentially a self-contained library designed to store structured information in a folder shared across computers. It replicates the basic features of a document-oriented database.
@@ -188,3 +188,53 @@ Response:
 >
 > We could extract data from WebSQL/IndexedDB every time we want to make a change, and somehow synchronize it with what's on the network drive.  There might be something here, and it's worth considering for future development.  I suspect it would be more complicated than the existing solution, but it could have some nice features like the ability to work offline.
 
+# Design overview
+
+The persistence library was written with a number of design goals in mind:
+
+-	**Stand-alone**: Obviously, this library was originally designed
+	for use in KoNote.  However, as much as possible, the code has been written
+	to be generic and configurable so that the library can be used to create
+	other KoNode apps.
+-	**Node.js only**: NW.js is not needed to use this library.
+-	**Object-centric**: The JSON-able JavaScript object is the basic unit of
+	storage.  Objects are automatically assigned unique IDs so that they can
+	refer to one another.
+-	**Type safe**: All objects are validated against a schema on both read and
+	write to ensure that they contain the correct fields with values of the
+	correct type.  This helps catch bugs that might otherwise go unnoticed due
+	to JavaScript's dynamic typing.
+-	**Append-only**: Data should never be deleted or overwritten.  Complete,
+	accurate record-keeping is important for both medical and legal reasons.
+	All mutable objects have a revision history.  Whenever an object is
+	updated, a new revision is added to its history.  The old versions of the
+	object are never lost.
+-	**Acceptably performant at scale**: This library won't set any records for
+	performance, but it should operate acceptably with hundreds of concurrent
+	users.
+-	**Reliable at scale**: The library should not corrupt or lose data, even if
+	there are hundreds of concurrent users.  Performance should be sacrificed
+	before user data.
+
+## Data persistence
+
+The [Persistent Object API](https://github.com/LogicalOutcomes/KoNote/wiki/Data-Persistence-Model#persistent-object-API) provides a MongoDB-like interface for reading and writing data.
+
+Collections are the basic unit of the API.  A collection is a set of objects of
+the same type (e.g. progress notes or metric definitions).  An object can be
+any valid JSON object.  This is roughly analogous to traditional table-based
+databases: collections are tables, objects are rows in a table, and an
+individual object's fields are cells in that table.
+
+There are two types of collections: mutable and immutable.  Immutable
+collections allow new objects to be created, but do not allow old objects to be
+changed or removed.  Mutable collections, on the other hand, maintain a
+revision history for each object.  This allows the objects to be changed, but
+the old versions of each object is kept forever.
+
+Persistent objects can, themselves, contain collections.  For example: KoNote
+maintains a collection of client files.  Each client file contains a collection
+of progress notes.  Collections can be nested to arbitrary depth, because,
+well, how could I resist?
+
+Read more on [Persistent Object API](https://github.com/LogicalOutcomes/KoNote/wiki/Data-Persistence-Model#persistent-object-API)
