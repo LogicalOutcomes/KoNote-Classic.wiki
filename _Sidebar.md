@@ -1,6 +1,5 @@
 - [[Privacy and security]]
 - [[Deployment Notes]]
-- [[User Manual]]
 - [[Release workflow]]
 - [[Git Development Model]]
 - [[Data persistence model]]
