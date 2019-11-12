@@ -2,7 +2,7 @@
 - [[Data persistence module]]
 - [[Deployment Notes]]
 - [[User Manual]]
-* Developer notes
+- For developers
 - [[Release workflow]]
 - [[Git Development Model]]
 - [[Packaging, testing and known issues]]
