@@ -9,7 +9,7 @@ This wiki is in development, for questions please contact konote@logicaloutcomes
 
 
 
-KoNote is licensed under MIT.
+KoNote is open source software, distributed under the MIT license.
 
 _Copyright 2019, LogicalOutcomes_
 
