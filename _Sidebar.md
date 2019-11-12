@@ -1,5 +1,5 @@
 - [[Privacy and security]]
-- [[Data persistence module]]
+- [[Data persistence model]]
 - [[Deployment Notes]]
 - [[User Manual]]
 - For developers
