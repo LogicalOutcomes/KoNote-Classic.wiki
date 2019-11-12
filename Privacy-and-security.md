@@ -1,5 +1,8 @@
 _The following is written for US regulation HIPPA. KoNote is compliant with Canadian regulations PIPEDA and FIPPA._
 
+## Summary
+KoNote uses a multi-layer approach to securing data. First, all clinical information is stored in an encrypted form. KoNote uses 256-bit AES encryption, the same encryption technology used to secure online banking, to ensure that only users with the proper user name and password view patient information. Second, KoNote and the encrypted files can be installed on a network drive. This gives IT the ability to control access to the application in a familiar way, using the same access controls (file permissions) used to protect documents and files on the network drive. This also allows KoNote to leverage any existing backup solution that is in place.
+
 ## Technical Safeguards
 Most health providers that store individually identifiable information are required to follow the privacy and security regulations set out by HIPAA. To be compliant with the HIPAA Security Rule, software systems that store Protected Health Information (PHI) must have certain security features. To meet compliance requirements, KoNote includes these Technical Safeguards:
 
