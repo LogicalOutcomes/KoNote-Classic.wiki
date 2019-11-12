@@ -238,3 +238,110 @@ of progress notes.  Collections can be nested to arbitrary depth, because,
 well, how could I resist?
 
 Read more on [Persistent Object API](https://github.com/LogicalOutcomes/KoNote/wiki/Data-Persistence-Model#persistent-object-API)
+
+# Top-level API
+
+The persist module can be imported as a normal Node.js module:
+`var Persist = require('./persist')`.  Note that it should never be necessary for code
+*outside* the persist module to import any of persist's submodules.
+`require('./persist/something')` == BAD.
+
+Three core Persist modules are exposed:
+
+## Persist.Users
+
+Provides logic related to directly accessing and manipulating user account
+information.
+
+More documentation will be written when the API has become more stable.
+
+## Persist.Session
+
+Provides a mechanism for beginning a login session.
+
+All operations on persistent objects (both read and write) must be done in the
+context of a login session.  The actual persistent object API is therefore
+exposed as a field in every `Session` object.
+
+`Persist.Session` provides a single method:
+
+-	**`login(string dataDirectoryPath, string userName, string password,
+	function cb(Error err, Session s))`**
+
+	Attempt to start a login session under the specified credentials.  If the
+	operation succeeds, a `Session` object will be provided to the callback.
+
+	Errors:
+	-	`Persist.IOError`: typically indicates a network connectivity problem
+	-	`Persist.Session.UnknownUserNameError`: no account exists with the specified user name
+	-	`Persist.Session.IncorrectPasswordError`: an account exists with the specified user
+		name, but the password was incorrect
+
+`Session` objects expose an object called `persist`.  This is an instance of
+the [[Persistent Object API]].
+
+More documentation for the `Session` class will be written once the API has
+become more stable.
+
+## Persist.Lock
+
+Provides a locking mechanism that works (fairly) reliably on network drives.
+
+In many cases, it is important that only one user be allowed to work on a
+document at a time.  Since this varies greatly depending on the application,
+the API user is responsible for using locks as needed.
+
+Note: this locking mechanism is may not work reliably with network drives using
+Microsoft DFS.
+
+### API
+
+Usage:
+
+```
+var Persist = require('./persist');
+var Lock = Persist.Lock;
+```
+
+-	**`Lock.acquire(ActiveSession, string lockId, function cb(Error err, Lock lock))`**
+
+	Attempt to acquire mutually exclusive lock on the ID `lockId`.  `lockId`
+	should be a valid file name on all relevant platforms.
+
+	It is the responsibility of the API user to decide how lock IDs should be
+	chosen.
+
+	The lock will be held until the lock object's `release` method is called.
+	The lock mechanism is designed to withstand crashes: if the application
+	dies, the lock will automatically "expire" after a configurable amount of
+	time (usually a few minutes).
+
+	Errors:
+	-	`Persist.IOError`
+	-	`Lock.LockInUseError`: indicates that the lock is currently held
+		elsewhere.
+
+-	**`Lock.acquireWhenFree(ActiveSession, string lockId, *optional number intervalMins, function cb(Error err, Lock lock))`**
+
+	Runs `Lock.acquire(...)` every specified time interval (default is 30s) to try and retrieve a lock.
+
+	This loop runs in the background until either:
+	- The lock has become available, and has been retrieved
+	- The operation has been cancelled (must be done as part of `deinit()` cleanup)
+
+	To cancel the operation:
+	1. Save the operation to a variable (or state): `lockOperation = Lock.acquireWhenFree(...)`
+	2. Use the its public cancel() method: `lockOperation.cancel(function cb)
+
+	Currently it won't spit out any errors, since its single purpose is to keep retrying even after failure. Instead, an informative console.warn() message is provided when the given attempt fails. Prepare to handle an `Error err` object anyway, since we may introduce this in the future.
+
+-	**`Lock.prototype.release(function cb(Error err))`**
+
+	Release this lock object, allowing others to obtain the lock.
+
+	As soon as this method is called, the application should assume that it no
+	longer holds the lock, even if the callback receives an error.
+
+	Errors:
+	-	`Persist.IOError`
+
