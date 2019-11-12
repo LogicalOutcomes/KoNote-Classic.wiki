@@ -1,10 +1,15 @@
-### Welcome to the KoNote wiki!
+# Welcome to the KoNote wiki
 
 KoNote is an open source software application that enables service providers to track individuals over time and can be used as a simple client management system. KoNote is stand-alone software, or can be integrated with [SIS](https://sis.ngo) (Service Information System). 
 
 KoNote was recently acquired by [LogicalOutcomes](https://logicaloutcomes.net), through the generosity of KoNote founder Dr. David Gotlib. 
 
-This wiki is in development, for questions please contact konote@logicaloutcomes.net.
+## Download the Current Release
+
+* [For Windows](https://sis.ngo/wp-content/uploads/konote-2.3.2-win-setup.zip)
+* [For Mac](https://sis.ngo/wp-content/uploads/konote-2.3.2-mac.zip)
+
+### This wiki is in development, for questions please contact konote@logicaloutcomes.net.
 
 
 
