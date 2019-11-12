@@ -2,7 +2,7 @@ Content
 1. [Persist](https://github.com/LogicalOutcomes/KoNote/wiki/Data-Persistence-Model#persist)
 2. [But why not just use a real database](https://github.com/LogicalOutcomes/KoNote/wiki/Data-Persistence-Model#but-why-not-just-use-a-real-database)
 3. [Design overview](https://github.com/LogicalOutcomes/KoNote/wiki/Data-Persistence-Model#design-overview)
-4. [Top-level API](https://github.com/LogicalOutcomes/KoNote/wiki/Data-Persistence-Model#top-level-API)
+4. [Top-level API](https://github.com/LogicalOutcomes/KoNote/wiki/Data-Persistence-Model#top-level-api)
 5. [Persistent Object API](https://github.com/LogicalOutcomes/KoNote/wiki/Data-Persistence-Model#persistent-object-API)
 5. [Crypto API](https://github.com/LogicalOutcomes/KoNote/wiki/Data-Persistence-Model#crypto-API)
 6. [Implementation Notes](https://github.com/LogicalOutcomes/KoNote/wiki/Data-Persistence-Model#implementation-notes)
@@ -345,3 +345,525 @@ var Lock = Persist.Lock;
 	Errors:
 	-	`Persist.IOError`
 
+# Persistent Object API
+
+The Persistent Object API provides a simple interface for reading and writing
+data objects.  This API is accessible from any valid login session (see the
+`Persist.Session` documentation).
+
+All timestamps use the [Moment.js](http://momentjs.com/) format string
+`Persist.TimestampFormat`.  In most cases,
+[Immutable.js](https://facebook.github.io/immutable-js/) data
+structures are used.
+
+## Data model definitions
+
+The Persistent Object API requires an array of data model
+definitions -- a schema.  This schema lists the collections that the
+application requires, as well as the structure of the objects that each
+collection will contain.  Any object going in or out of the API is validated
+against the schema using a library called [Joi](https://github.com/hapijs/joi).
+
+Each data model definition in the array should be a plain JavaScript object
+with the following properties:
+
+-	**`name`** (required string): The name of the type of object that this
+	collection will contain.  The name should be alphanumeric, camelcase, and
+	start with a lowercase letter (likeThis).  The name must be unique among
+	all data models, including those specified as children or descendants.
+
+-	**`collectionName`** (required string): The name of the collection, subject
+	to the same character and uniqueness restrictions as `name`.  By
+	convention, `collectionName` should be the plural form of `name`.
+
+-	**`isMutable`** (required boolean): Whether or not the objects of this
+	collection should be mutable.  Mutable objects will maintain a revision
+	history.
+
+-	**`indexes`** (optional array of arrays of strings): An array of fields
+	that should be indexed.  In order to support nested object structures, a
+	field is referred to using an array of property names.
+
+	Example: Suppose the objects in the collection look like this:
+
+	```
+	{
+		"name": {
+			"first": "Alice",
+			"last": "Smith"
+		},
+		"gender": "female"
+	}
+	```
+
+	We can refer to `obj.name.last` using `["name", "last"]`, and `obj.gender`
+	using `["gender"]`.  Therefore, if we wanted to index both the last name
+	field and the gender field, we would specify `[["name", "last"],
+	["gender"]]`.
+
+	For more information on indexes, see the `list` method of the Collection
+	API.
+
+-	**`schema`** (required Joi schema): A Joi validation schema that defines
+	what fields each object should/can contain.
+
+	The schema must be either a `Joi.object()`, or an array of `Joi.object()`s
+	-- other Joi types (such as `Joi.array()`) are permitted, but not at the
+	top-level.  This is because the schema will be automatically extended to
+	add metadata fields (`id`, `revisionId`, `author`, and `timestamp`).
+
+-	**`children`** (optional array of data model definitions): A list of
+	subcollections that each object should contain.  Each subcollection has a
+	full data model definition as described in this section, and can have
+	subcollections of its own.
+
+## `Session.persist`
+
+The Persistent Object API can be accessed using the `persist` field of any
+`Session` object.  This object will be referred to as `persist` in the
+remainder of this section.
+
+`persist` always has the following properties:
+
+-	**`persist.eventBus`**: A Backbone.Events object that allows API users to
+	monitor for changes to persistent objects.  Note that, due to the limited
+	capabilities of network drives, a process is not guaranteed to receive
+	events from changes that occurred outside of that process (e.g. on other
+	computers).
+
+	The following event types are implemented:
+
+	-	`create:$DATA_MODEL_NAME`, where `$DATA_MODEL_NAME` is the `name` field
+		of the relevant data model.  This event will fire when a new object of
+		the given type is created.  The listener functions will receive a single
+		argument: the object that was created.
+
+	-	`createRevision:$DATA_MODEL_NAME`, where `$DATA_MODEL_NAME` is the
+		`name` field of the relevant data model.  This event will fire when an
+		object of the given type is updated.  The listener functions will
+		receive a single argument: the newly revised object.
+
+## Collection API
+
+The rest of `persist`'s properties are generated dynamically based on the data
+model definitions provided.  These properties are named after the
+`collectionName` field of the data model.  Every collection has a set of
+methods appropriate for the type of objects (e.g. immutable vs mutable).  All
+possible methods are listed here:
+
+-	**`create(Immutable.Map newObject, function cb(Error err, Immutable.Map createdObject))`**
+
+	Add a new object to this collection.  The object must conform to the schema
+	specified in the data model definition.
+
+	If this collection is a subcollection (i.e. a child of another collection),
+	`newObject` must contain fields identifying a parent object (see
+	"Identifying a Parent" below).
+
+	The following fields will automatically be added before the object is
+	written:
+
+	-	`id`: A new random ID will be generated to identify the object.
+	-	`revisionId`: A new random ID will be generated to identify this
+		revision of the object.
+	-	`author`: The user name from the `Session` object.
+	-	`timestamp`: The current date/time, with millisecond precision.
+
+	If the operation succeeds, the callback will receive a copy of the object
+	with these fields added.
+
+	Errors:
+	-	`IOError`: usually indicates a connection problem
+	-	`ObjectNotFoundError`: if the specified parent object could not be found
+
+	Implementation notes:
+
+	This operation is atomic.  It will either succeed 100% or make no changes
+	at all.  Any other processes performing read operations either see the
+	operation as complete or not yet started -- never partially incomplete.
+
+	TODO performance
+
+-	**`list(string parentIds..., function cb(Error err, Immutable.List objectHeaders))`**
+
+	List all objects in the collection.  For performance reasons, the resulting
+	list will contain object headers, not entire objects.
+
+	An object header is an `Immutable.Map` containing only the fields of the
+	object that are "indexed".  The data model definition controls which fields
+	are indexed.  The object's `id` field is always indexed.
+
+	If this collection is a subcollection (i.e. a child of another collection),
+	the first parameters to this method must identify a parent (see
+	"Identifying a Parent" below).
+
+	Errors:
+	-	`IOError`: usually indicates a connection problem
+	-	`ObjectNotFoundError`: if the specified parent object could not be found
+
+	Implementation notes:
+
+	TODO performance
+
+-	**`read(string parentIds..., string objectId, function cb(Error err, Immutable.Map object))`**
+
+	*(only available for immutable objects)*
+
+	Read the object with the specified ID.  The full object is returned as an `Immutable.Map`.
+
+	If this collection is a subcollection (i.e. a child of another collection),
+	the first parameters to this method must identify a parent (see
+	"Identifying a Parent" below).
+
+	Errors:
+	-	`IOError`: usually indicates a connection problem
+	-	`ObjectNotFoundError`: if either the parent object or the target object
+		could not be found
+
+	Implementation notes:
+
+	TODO performance
+
+-	**`createRevision(Immutable.Map updatedObject, function cb(Error err, Immutable.Map updatedObject))`**
+
+	*(only available for mutable objects)*
+
+	Update the object by adding a new entry to its revision history.
+
+	The `revisionId`, `author`, and `timestamp` fields will be automatically
+	revised.  These changes will be reflected in the object passed to the
+	callback.
+
+	If this collection is a subcollection (i.e. a child of another collection),
+	`updatedObject` must contain fields identifying a parent object (see
+	"Identifying a Parent" below).  These fields must match what was provided
+	when the object was created.
+
+	Errors:
+	-	`IOError`: usually indicates a connection problem
+	-	`ObjectNotFoundError`: if either the parent object or the target object
+		could not be found
+
+	Implementation notes:
+
+	This method performs two operations:
+	(1) create new object revision, and (2) update indexes.
+
+	Each operation is atomic.  It will either succeed 100% or make no changes
+	at all.  Any other processes performing read operations either see the
+	operation as complete or not yet started -- never partially incomplete.
+
+	Note however that it is still possible for a crash between (1) and (2) to
+	leave the indexes out of date.
+
+	TODO performance
+
+-	**`listRevisions(string parentIds..., string objectId,
+	function cb(Error err, Immutable.List revisionHeaders))`**
+
+	*(only available for mutable objects)*
+
+	List all entries in the specified object's revision history.  For
+	performance reasons, the resulting list will contain revision headers, not
+	the entire object.  A revision header is an `Immutable.Map` containing only
+	two fields: `timestamp` and `revisionId`.  If the full object is needed with
+	each revision, try one of the `read` methods.
+
+	If this collection is a subcollection (i.e. a child of another collection),
+	the first parameters to this method must identify a parent (see
+	"Identifying a Parent" below).
+
+	Errors:
+	-	`IOError`: usually indicates a connection problem
+	-	`ObjectNotFoundError`: if either the parent object or the target object
+		could not be found
+
+	Implementation notes:
+
+	TODO performance
+
+-	**`readRevisions(string parentIds..., string objectId,
+	function cb(Error err, Immutable.List revisions))`**
+
+	*(only available for mutable objects)*
+
+	Read all revisions of the specified object.  A revision is a snapshot of
+	the object at a given point in time.  This is an expensive operation for
+	large revision histories, since it must read every revision file.  See
+	`listRevisions` for a light-weight alternative.
+
+	If this collection is a subcollection (i.e. a child of another collection),
+	the first parameters to this method must identify a parent (see
+	"Identifying a Parent" below).
+
+	Errors:
+	-	`IOError`: usually indicates a connection problem
+	-	`ObjectNotFoundError`: if either the parent object or the target object
+		could not be found
+
+	Implementation notes:
+
+	TODO performance
+
+-	**`readLatestRevisions(string parentIds..., string objectId, number maxRevisionCount,
+	function cb(Error err, Immutable.List revisions))`**
+
+	*(only available for mutable objects)*
+
+	Read the `maxRevisionCount` most recent revisions of the specified object.
+
+	If this collection is a subcollection (i.e. a child of another collection),
+	the first parameters to this method must identify a parent (see
+	"Identifying a Parent" below).
+
+	Errors:
+	-	`IOError`: usually indicates a connection problem
+	-	`ObjectNotFoundError`: if either the parent object or the target object
+		could not be found
+
+	Implementation notes:
+
+	TODO performance
+
+### Identifying a Parent
+
+The "subcollection" feature allow objects to contain collections of more
+objects.  In order to use one of these subcollections, we must specify where to
+find it, i.e. what object contains the subcollection.  This object is referred
+to as the "parent".
+
+We could easily identify the parent object by providing its ID, but what if the
+parent object is itself in a subcollection?  The parent's collection will
+itself have a parent, which we can identify by an ID.  Depending on how deeply
+nested the collections are, we may need to specify many IDs in order to locate
+an object.
+
+Example: Suppose that we have an e-commerce application.  The application keeps a
+collection of customer objects.  Every customer has a subcollection of purchases.
+Every purchase contains a subcollection of line items.
+
+Now suppose that a customer with ID `3a9f` has a purchase with ID `84ba`, which
+contains a line item with ID `e0d2`.  In order to read the line item `e0d2`, we
+would need to identify its parent, purchase `84ba`.  But, in order to identify
+purchase `84ba`, we would need to identify its parent, customer `3a9f`.
+
+There are two ways to provide these parent IDs.  Methods that accept the object
+itself as a parameter (e.g. `create` and `createRevision`) require that the IDs
+be included as fields in the object.  The fields are named by appending "Id" to
+the data model name.  In the above example, we would need to include the fields
+`customerId` and `purchaseId`.
+
+The other methods expect that these IDs be provided as arguments to the
+function, in order from highest-level to lowest-level.  Continuing with the
+above example, we would need to provide `read(customerId, purchaseId,
+lineItemId, cb)` in order to read a line item.
+
+Note that it's a useful memory aid to compare this to a file path:
+`customers/3a9f/purchases/84ba/lineItems/e0d2`.
+
+# Crypto API
+The data persistence package includes an internal module that implements the
+various cryptographic operations needed for securing the persistent data and
+user account system.  Although it is not necessary to use this module directly
+from outside of the persist package, its API is documented here.
+
+SymmetricEncryptionKey
+----------------------
+
+This class implements a symmetric encryption scheme, i.e. encryption that uses
+the same key to encrypt and decrypt.  The class provides two methods of
+creating an encryption key:
+
+-	**`SymmetricEncryptionKey.generate() -> SymmetricEncryptionKey`**
+
+	Randomly generates a new encryption key.  Returns a
+	`SymmetricEncryptionKey` object.
+
+-	**`SymmetricEncryptionKey.derive(string password, object params, function
+	cb(err, SymmetricEncryptionKey k)) -> SymmetricEncryptionKey`**
+
+	Transforms the specified password into an encryption key.  This makes it
+	easy to implement password-based encyryption.
+
+	`params` must be an object with two properties:
+
+	-	`salt`: must be a string generated using `generateSalt()` (see below).
+		Different passwords should use different salts.
+	-	`iterationCount`: higher iteration counts slow down password cracking.
+		Recommended value: 500,000 - 1,000,000
+
+	Asynchronously returns a `SymmetricEncryptionKey` object, via the callback.
+
+`SymmetricEncryptionKey` objects provide two operations, `encrypt` and
+`decrypt`.
+
+-	**`key.encrypt(string or Buffer message) -> Buffer`**
+
+	Encrypts the specified message with this encryption key.  This method can
+	encrypt any sequence of bytes (i.e. any `Buffer`), including images and
+	documents.  For convenience, this method also accepts strings, which it
+	will encode as bytes using UTF-8.
+
+-	**`key.decrypt(Buffer encryptedMessage) -> Buffer`**
+
+	Decrypts the specified ciphertext with this encryption key, and returns the
+	original message.
+
+	Note: this method returns a `Buffer`.  Call `.toString()` on the `Buffer`
+	to convert back to a string.
+
+Additionally, the class allows you to "import" and "export" keys.  Exporting a
+key object converts it to a string.  Importing uses that string and recreates
+the key object.  This lets you save the keys you've generated and load them in
+again later.
+
+-	**`key.export() -> string`**
+
+	Export this `SymmetricEncryptionKey` as a string.
+
+-	**`SymmetricEncryptionKey.import(string exportedKey) -> SymmetricEncryptionKey`**
+
+	Convert the previously exported `SymmetricEncryptionKey` to a
+	`SymmetricEncryptionKey` object.
+
+Asymmetric encryption
+---------------------
+
+The two classes `PrivateKey` and `PublicKey` together provide an asymmetric
+encryption scheme.  In asymmetric encryption, keys come in a pair consisting of
+a private key and a public key.  The public key can only encrypt messages,
+while the private key can only decrypt messages.
+
+Note: these classes are designed to be expanded to include digital signatures,
+but that functionality has not yet been implemented.
+
+-	**`PrivateKey.generate(function cb(Error err, PrivateKey k))`**
+
+	Randomly generates a new key pair, and asynchronously returns a
+	`PrivateKey` object.  The public key can be obtained using
+	`.getPublicKey()`.
+
+	Note: this method is sloowwwwwww.  Blame RSA.
+
+-	**`privKey.getPublicKey() -> PublicKey`**
+
+	Obtains the corresponding `PublicKey` to this `PrivateKey`.
+
+Each key type implements the relevant operation:
+
+-	**`pubKey.encrypt(string or Buffer message, function cb(Error err, Buffer encryptedMessage))`**
+
+	Encrypts the specified message using this public key.  Returns the
+	ciphertext asynchronously via the callback.
+
+	Note: this method accepts either a `Buffer` or a string for convenience.
+	Strings will be encoded as bytes using UTF-8.
+
+-	**`privKey.decrypt(Buffer encryptedMessage, function cb(Error err, Buffer message))`**
+
+	Decrypts the specified ciphertext using this private key.  Returns the
+	original message asynchronously via the callback.
+
+	Note: this method returns a `Buffer`.  Call `.toString()` to convert back
+	to a string if needed.
+
+Both key types can be exported as a string, and later reimported as a key object:
+
+-	**`privKey.export() -> string`**
+-	**`pubKey.export() -> string`**
+-	**`PrivateKey.import(string exportedPrivateKey) -> PrivateKey`**
+-	**`PublicKey.import(string exportedPublicKey) -> PublicKey`**
+
+Extra utilities
+---------------
+
+-	**`generateSalt() -> string`**
+
+	Generate a password salt for use with `SymmetricEncryptionKey.derive`.
+
+-	**`generatePassword() -> string`**
+
+	Generates a secure password using uppercase letters (A-Z), lowercase letters (a-z),
+	digits (0-9), underscores (_), and hyphens (-).
+
+	Passwords output from this function have enough entropy to make them
+	essentially uncrackable when used with an appropriate password hash.
+
+-	**`obfuscate(string or Buffer message) -> Buffer`**
+
+	Obfuscates the input to make it difficult for a non-technical user to
+	tamper with or access the value.  This is not a secure form of encryption.
+
+	Note: strings are encoded as bytes using UTF-8
+
+-	**`deobfuscate(Buffer obfuscatedMessage) -> Buffer`**
+
+	Restore the original value provided to `obfuscate`.
+
+	Note: this method returns a `Buffer`.  If a string is needed, call
+	`.toString()` on the `Buffer`.
+
+# Implementation notes
+
+This page contains notes about how the persist package works.  This information
+is not needed to use the package, but it is useful for implementing or
+debugging new persist features.
+
+## User accounts
+
+Each user account has a directory at `data/_users/$USERNAME`.  This directory
+contains the following files:
+
+-	**`public-info`**: Information about the account that is public.  Contains
+	an obfuscated JSON object with the following fields:
+
+	-	`accountType` (string): either "admin" or "normal"
+	-	`isActive` (boolean): if this account has not been deactivated
+
+-	**`account-key-N`**, where `N` is an integer >= 1: A JSON object with the
+	following fields:
+
+	-	`kdfParams` (object): parameters required for key derivation.
+
+		-	`iterationCount`: see `Crypto.SymmetricEncryptionKey`
+		-	`salt`: see `Crypto.generateSalt`
+
+	-	`accountKey` (string): the account key, encrypted with the user's
+		password, and encoded in base64url
+
+	When attempting to access this file, the application lists the files in the
+	directory and uses the account key file with the highest `N`.  When a user
+	changes their password, a new file with a larger `N` is created.  This
+	works around the fact that normal users do not have permission to modify
+	files (create/append only).
+
+	When run with an admin account, the application should, for security
+	reasons, regularly clean up any obselete account key files across all
+	accounts.
+
+-	**`account-recovery`**: The account key, encrypted with the system
+	encryption key.  This allows admins to recover an account if the password
+	is lost.
+
+-	**`private-info`**: Account information that is private to the user.
+	Contains an encrypted JSON object with the following fields:
+
+	-	`globalEncryptionKey` (string): an exported `SymmetricEncryptionKey`
+	-	`systemEncryptionKey` (optional string): an exported
+		`SymmetricEncryptionKey`.  Only present for admin accounts.
+
+	The file is encrypted using the user's account key.
+
+## Cryptography
+
+Most implementation notes for the `crypto` module are written as inline comments.
+
+### Obfuscation
+
+Obfuscation is used on some data files to prevent inexperienced users from
+trying to modify data files by hand.  Obfuscation is just encryption with a
+hard-coded symmetric encryption key
+(`symmkey-v1:6f626675736361746520746865207374756666207769746820746865206b6579`).
+The (en|de)cryption is performed using `SymmetricEncryptionKey` from the Crypto
+module, as usual.  This encryption should not be expected to provide any real
+protection.
