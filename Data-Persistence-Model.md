@@ -667,7 +667,7 @@ various cryptographic operations needed for securing the persistent data and
 user account system.  Although it is not necessary to use this module directly
 from outside of the persist package, its API is documented here.
 
-SymmetricEncryptionKey
+Symmetric Encryption Key
 ----------------------
 
 This class implements a symmetric encryption scheme, i.e. encryption that uses
