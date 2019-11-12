@@ -1,1 +1,1 @@
-Insert image
+![Git Development Model](https://github.com/LogicalOutcomes/KoNote/blob/develop/Git%20Development%20Model.png)
