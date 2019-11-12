@@ -1,6 +1,6 @@
 Content
-1. Persist
-2. But why not just use a real database
+1. [Persist](https://github.com/LogicalOutcomes/KoNote/wiki/Data-Persistence-Model#persist)
+2. [But why not just use a real database](https://github.com/LogicalOutcomes/KoNote/wiki/Data-Persistence-Model#whynotjustusearealdatabase?)
 3. Design overview
 4. Top-level API
 5. Persistent Object API
