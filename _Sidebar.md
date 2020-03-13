@@ -5,5 +5,5 @@
 - [[Data persistence model]]
 - [[Packaging, testing and known issues]]
 - [[Command line aliases]]
-- User Manual coming soon
+- [User Manual](http://bit.ly/UserKoNote)
 
